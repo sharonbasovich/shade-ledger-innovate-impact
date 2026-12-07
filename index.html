@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shade Ledger</title>
+<style>
+:root{color-scheme:dark;--ink:#ecf7e7;--muted:#b9caba;--ground:#101b18;--surface:#1b2b24;--line:#57765f;--bright:#e9be75}*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#233f31 0,var(--ground) 55%);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}main{width:min(66rem,100%);margin:auto;padding:clamp(1rem,4vw,3rem)}h1{font-size:clamp(2.8rem,8vw,5rem);line-height:1.05;margin:.15em 0}.eyebrow{color:var(--bright);letter-spacing:.16em;font-size:.78rem}.lede{max-width:48ch;color:var(--muted)}.options,.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}.options{margin:1.6rem 0}label,article,details{display:block;padding:1rem;background:var(--surface);border:1px solid var(--line);border-radius:.8rem}select,input{width:100%;margin-top:.55rem;font:inherit;accent-color:var(--bright)}select{padding:.45rem}article h2{margin:0 0 .3rem}dt{color:var(--muted)}dd{margin:0 0 .6rem;font-weight:650}#comparison{font-weight:650;color:var(--bright);min-height:3em}details{margin-top:1rem}:focus-visible{outline:3px solid var(--bright);outline-offset:3px}
+.landscape{margin:1.4rem 0;padding:1rem 1.15rem;background:#14241c;border:1px solid var(--line);border-radius:.8rem}.landscape h2{font-size:1.15rem;margin:0}.landscape p{color:var(--muted);margin:.3rem 0 0}.ribbon{display:flex;gap:3px;margin:.8rem 0 .5rem;min-height:1rem}.ribbon span{display:flex;min-width:0;overflow:hidden;border-radius:.3rem;background:#adcbab}.ribbon b{background:#e9be75;height:1rem;min-width:0}.segment-list{margin:.7rem 0 0;padding-left:1.15rem;color:var(--muted);font-size:.92rem}.segment-list li+li{margin-top:.25rem}.key{font-size:.86rem}.key strong{color:var(--bright)}.dataset{max-width:66ch}summary{cursor:pointer} 
+</style>
+<main><header><p class="eyebrow">FIELD NOTE 01 · SYNTHETIC ROUTES</p><h1>Shade Ledger</h1><p class="lede">The shortest walk isn’t always the shadiest. Compare two sample routes and see how the trade-off changes.</p></header>
+<aside class="landscape" aria-labelledby="fixture-label"><h2 id="fixture-label">One crossing, two ways through</h2><p>You’re choosing between a direct plaza crossing and a longer loop under cover. This is a fictional site: the model shows a trade-off, not a route recommendation.</p></aside>
+<div class="options"><label>Time of day<select id="time"><option value="0">Morning</option><option value="1" selected>Midday</option><option value="2">Afternoon</option></select></label><label>Walking pace<select id="pace"><option value="0.9">Easy · 0.9 m/s</option><option value="1.2" selected>Steady · 1.2 m/s</option><option value="1.5">Quick · 1.5 m/s</option></select></label><label>Shade uncertainty: <output id="unc-label">±12 points</output><input id="unc" aria-label="Shade uncertainty" type="range" min="0" max="30" value="12" step="1"></label></div>
+<p id="comparison" role="status"></p><section id="results" class="results" aria-label="Route comparisons"></section>
+<details class="dataset"><summary>How the estimate works and how to validate it</summary><p>Time on a segment is distance divided by pace. Estimated open-sky time is that duration multiplied by the share outside shade. The uncertainty slider moves each assumed shade percentage up and down and clips it at 0% and 100%.</p><p>All distances and shade percentages are invented. This is an educational comparison, not measured UV, weather guidance, route directions, or a safety recommendation.</p><p>A campus accessibility or facilities team could pilot this with two measured routes: time each segment at a consistent pace, log shade at matched times on multiple days, and report measured error and any inaccessible segments before publishing anything as guidance.</p></details>
+</main><script type="module">
+const routes=[
+ {id:'direct',title:'Direct crossing',segments:[{name:'Walkway',distance:240,shade:[5,10,20]},{name:'Plaza',distance:220,shade:[5,4,10]}]},
+ {id:'canopy',title:'Canopy loop',segments:[{name:'Covered edge',distance:260,shade:[55,76,64]},{name:'Tree-lined path',distance:360,shade:[35,70,60]}]}
+];
+const times=['Morning','Midday','Afternoon'];
+function evaluate(route,{time=1,pace=1.2,uncertainty=12}={}){
+ if(!Number.isInteger(time)||time<0||time>=times.length||!Number.isFinite(pace)||pace<=0||!Number.isFinite(uncertainty)||uncertainty<0||uncertainty>100)throw Error('Choose a valid time, walking pace and shade range.');
+ const c=x=>Math.max(0,Math.min(100,x));
+ const sections=route.segments.map(s=>{
+  if(!Number.isFinite(s.distance)||s.distance<0||!Number.isFinite(s.shade[time]))throw Error('Invalid route segment.');
+  const seconds=s.distance/pace,shade=c(s.shade[time]),sun=x=>seconds*(1-x/100);
+  return {name:s.name,distance:s.distance,shade,seconds,sun:sun(shade),low:sun(c(shade+uncertainty)),high:sun(c(shade-uncertainty))};
+ });
+ return {...Object.fromEntries(['distance','seconds','sun','low','high'].map(k=>[k,sections.reduce((a,s)=>a+s[k],0)])),sections};
+}
+function compare(routes,options){return routes.map(route=>({id:route.id,title:route.title,...evaluate(route,options)}));}
+
+const $=id=>document.getElementById(id), minutes=x=>(x/60).toFixed(1)+' min';
+function draw(){
+ const uncertainty=Number($('unc').value);
+ const [a,b]=compare(routes,{time:Number($('time').value),pace:Number($('pace').value),uncertainty});
+ $('unc-label').textContent='±'+uncertainty+' points';
+ $('unc').setAttribute('aria-valuetext','plus or minus '+uncertainty+' percentage points');
+ const diff=a.sun-b.sun, overlap=Math.max(a.low,b.low)<=Math.min(a.high,b.high);
+ $('comparison').textContent='The canopy loop takes '+minutes(b.seconds-a.seconds)+' longer. '+(diff>=0?'It estimates '+minutes(diff)+' less in open sky.':'It estimates '+minutes(-diff)+' more in open sky.')+(overlap?' The ranges overlap: the model cannot distinguish these routes across all assumptions.':' These ranges do not overlap at the selected uncertainty.');
+ $('results').replaceChildren(...[a,b].map(x=>{
+  const card=document.createElement('article'), h=document.createElement('h2'), d=document.createElement('dl');
+  h.textContent=x.title;
+  for(const [term,value] of [['Distance',x.distance+' m'],['Total walk',minutes(x.seconds)],['Estimated open sky',minutes(x.sun)],['Plausible model range',minutes(x.low)+' to '+minutes(x.high)]]){
+   const t=document.createElement('dt'),v=document.createElement('dd');t.textContent=term;v.textContent=value;d.append(t,v);
+  }
+  const key=document.createElement('p'), ribbon=document.createElement('div'), list=document.createElement('ul');
+  key.className='key';const label=document.createElement('strong');label.textContent='Gold: open sky. ';key.append(label,'Green: shade. Width shows time relative to the longer walk.');
+  ribbon.className='ribbon';ribbon.setAttribute('aria-hidden','true');ribbon.style.width=100*x.seconds/Math.max(a.seconds,b.seconds)+'%';
+  list.className='segment-list';list.setAttribute('aria-label','Segment assumptions');
+  for(const section of x.sections){
+   const segment=document.createElement('span'), open=document.createElement('b'), item=document.createElement('li');
+   segment.style.flexGrow=section.seconds;open.style.width=100-section.shade+'%';segment.append(open);ribbon.append(segment);
+   item.textContent=section.name+' · '+section.distance+' m · '+section.shade+'% assumed shade · '+minutes(section.sun)+' open sky';list.append(item);
+  }
+  card.append(h,d,ribbon,key,list);return card;
+ }));
+}
+for(const id of ['time','pace','unc'])$(id).addEventListener('input',draw);draw();
+</script></html>
